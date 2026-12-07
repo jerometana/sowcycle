@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels the older run; every commit on main gets its own run.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Lint web
+        run: npm run lint
+      - name: Lint mobile
+        run: npm run lint -w @sowcycle/mobile
+      - name: Typecheck web
+        run: npx tsc --noEmit
+      - name: Typecheck core
+        run: npm run typecheck -w @sowcycle/core
+      - name: Typecheck mobile
+        run: npm run typecheck -w @sowcycle/mobile
+      - name: Test
+        run: npm test
+      - name: Build web
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy
+
+  # This job always reports a result, so it is safe to make it a required check.
+  # A `paths:` filter would leave a required check waiting forever on other pull requests.
+  farm-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PG_IMAGE: public.ecr.aws/supabase/postgres:15.20.0.006
+      PGRST_12: postgrest/postgrest:v12.2.12
+      PGRST_16: postgrest/postgrest:v16.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide whether to run
+        id: scope
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # HEAD is the merge commit, so HEAD^1 is the base branch.
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            grep -qE '^(supabase/|\.github/workflows/ci\.yml$)' <<<"$changed" || run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" = false ]; then
+            echo "::notice::Nothing under supabase/ changed, so the farm isolation test was not needed."
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: 24
+      - name: Pull images
+        if: steps.scope.outputs.run == 'true'
+        timeout-minutes: 8
+        run: |
+          for image in "$PG_IMAGE" "$PGRST_12" "$PGRST_16"; do
+            for attempt in 1 2 3; do
+              docker pull --quiet "$image" && break
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep 20
+            done
+          done
+      - name: Farm isolation, PostgREST 12.2.12
+        if: steps.scope.outputs.run == 'true'
+        timeout-minutes: 6
+        run: PGRST_IMAGE="$PGRST_12" node supabase/tests/rls/run.mjs
+      - name: Farm isolation, PostgREST 16.4
+        if: steps.scope.outputs.run == 'true'
+        timeout-minutes: 6
+        run: PGRST_IMAGE="$PGRST_16" node supabase/tests/rls/run.mjs
