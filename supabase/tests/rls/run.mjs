@@ -24,6 +24,8 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../../migra
 const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
 const FIX = migrations.find((f) => f.endsWith("_restrict_rls_writes_to_owner.sql"));
 const BASELINE = migrations.find((f) => f.endsWith("_baseline_schema.sql"));
+const HARDENING = migrations.find((f) => f.endsWith("_breeding_rpcs_hardening.sql"));
+const REFS = migrations.find((f) => f.endsWith("_restrict_references_to_owner.sql"));
 const readMigration = (f) => readFileSync(join(migrationsDir, f), "utf8");
 
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
@@ -232,6 +234,7 @@ const APP_USER_B = { name: "authenticated", sub: B };
 
 const appPaths = async (phase, api) => {
   console.log(`\nApp write paths, ${phase} the fix (PostgREST, safeupdate on)`);
+  const anonCode = phase === "before" ? "P0002" : "42501";
   seed();
   const call = (who, method, path, body) => http(api, who, { method, path, body, prefer: "return=representation" });
   const oneRow = async (label, who, method, path, body) => {
@@ -285,13 +288,134 @@ const appPaths = async (phase, api) => {
   seed();
   const before = aRowsSnapshot();
   // P0002: the function finds no such row. 42501: the caller may not execute the function.
-  for (const [label, who, code] of [["B", APP_USER_B, "P0002"], ["anon", { name: "anon" }, "42501"]]) {
+  for (const [label, who, code] of [["B", APP_USER_B, "P0002"], ["anon", { name: "anon" }, anonCode]]) {
     const b = await breed(who, 1, 1, "2026-12-07");
     check(b.json?.code === code, `record_breeding on A's sow as ${label} -> ${b.status} ${b.json?.message ?? ""}`);
     const f = await farrow(who, 2);
     check(f.json?.code === code, `record_farrow on A's breeding as ${label} -> ${f.status} ${f.json?.message ?? ""}`);
   }
   check(damage(before).length === 0, "the rejected calls changed none of A's rows");
+};
+
+const breeding = (sow_id, p_boar_id) => ({
+  p_sow_id: sow_id,
+  p_boar_id,
+  p_breed_date: "2026-12-07",
+  p_expected_farrow_date: "2027-03-30",
+});
+
+// B points B's own rows at A's boar or medicine.
+const CROSS_FARM_REFERENCES = [
+  ["insert breeding with A's boar", "POST", "/breedings", { sow_id: 3, boar_id: 1 }],
+  ["insert litter with A's boar", "POST", "/litters", { sow_id: 3, boar_id: 1 }],
+  ["insert treatment with A's medicine", "POST", "/medical_records", { sow_id: 3, medicine_id: A_MED }],
+  ["insert breed link to A's boar", "POST", "/sow_breeds", { sow_id: 3, breed_id: 1 }],
+  ["update own breeding to A's boar", "PATCH", "/breedings?id=eq.3", { boar_id: 1 }],
+  ["update own litter to A's boar", "PATCH", "/litters?id=eq.2", { boar_id: 1 }],
+  ["update own treatment to A's medicine", "PATCH", "/medical_records?id=eq.2", { medicine_id: A_MED }],
+  ["update own breed link to A's boar", "PATCH", `/sow_breeds?id=eq.${B_LINK}`, { breed_id: 1 }],
+  ["record_breeding with A's boar", "POST", "/rpc/record_breeding", breeding(3, 1)],
+];
+
+const ALLOWED_REFERENCES = [
+  ["insert breeding, own boar", "POST", "/breedings", { sow_id: 3, boar_id: 2 }],
+  ["insert breeding, no boar", "POST", "/breedings", { sow_id: 3, boar_id: null }],
+  ["insert litter, own boar", "POST", "/litters", { sow_id: 3, boar_id: 2 }],
+  ["insert litter, no boar", "POST", "/litters", { sow_id: 3, boar_id: null }],
+  ["insert treatment, own medicine", "POST", "/medical_records", { sow_id: 3, medicine_id: B_MED }],
+  ["insert treatment, no medicine", "POST", "/medical_records", { sow_id: 3, medicine_id: null }],
+  ["insert breed link, own boar", "POST", "/sow_breeds", { sow_id: 3, breed_id: 2 }],
+  ["update breeding, own boar", "PATCH", "/breedings?id=eq.3", { boar_id: 2 }],
+  ["update breeding, no boar", "PATCH", "/breedings?id=eq.3", { boar_id: null }],
+  ["update litter, own boar", "PATCH", "/litters?id=eq.2", { boar_id: 2 }],
+  ["update litter, no boar", "PATCH", "/litters?id=eq.2", { boar_id: null }],
+  ["update treatment, own medicine", "PATCH", "/medical_records?id=eq.2", { medicine_id: B_MED }],
+  ["update treatment, no medicine", "PATCH", "/medical_records?id=eq.2", { medicine_id: null }],
+  ["update breed link, own boar", "PATCH", `/sow_breeds?id=eq.${B_LINK}`, { breed_id: 2 }],
+  ["record_breeding, own boar", "POST", "/rpc/record_breeding", breeding(3, 2)],
+  ["record_breeding, no boar", "POST", "/rpc/record_breeding", breeding(3, null)],
+];
+
+const crossFarmRows = () =>
+  Number(
+    psql(
+      "supabase_admin",
+      `select
+         (select count(*) from public.breedings r join public.sows s on s.id = r.sow_id join public.boars b on b.id = r.boar_id where s.user_id is distinct from b.user_id)
+       + (select count(*) from public.litters r join public.sows s on s.id = r.sow_id join public.boars b on b.id = r.boar_id where s.user_id is distinct from b.user_id)
+       + (select count(*) from public.sow_breeds r join public.sows s on s.id = r.sow_id join public.boars b on b.id = r.breed_id where s.user_id is distinct from b.user_id)
+       + (select count(*) from public.medical_records r join public.sows s on s.id = r.sow_id join public.medicines m on m.id = r.medicine_id where s.user_id is distinct from m.user_id)`
+    )
+  );
+
+const functionsExecutableBy = (role) =>
+  Number(
+    psql(
+      "supabase_admin",
+      `select count(*) from pg_proc where pronamespace = 'public'::regnamespace
+       and proname in ('record_breeding', 'record_farrow') and has_function_privilege('${role}', oid, 'execute')`
+    )
+  );
+
+const referenceChecks = async (phase, api) => {
+  console.log(`\nReferences to other rows, ${phase} the reference fix`);
+  const fixed = phase === "after";
+  const call = (who, method, path, body) => http(api, who, { method, path, body, prefer: "return=representation" });
+  const answered = (r) => `${r.status} ${r.json?.code ?? ""}`.trim();
+  const wrote = (r) => r.status < 300 && (Array.isArray(r.json) ? r.json.length === 1 : Boolean(r.json?.id));
+  const prepare = (path) => {
+    seed();
+    if (path === "/rpc/record_breeding") psql("supabase_admin", "delete from public.breedings where id = 3");
+  };
+
+  let created = 0;
+  for (const [label, method, path, body] of CROSS_FARM_REFERENCES) {
+    prepare(path);
+    const r = await call(APP_USER_B, method, path, body);
+    const rows = crossFarmRows();
+    created += rows;
+    const rejectedWith = path.startsWith("/rpc/") ? "P0002" : "42501";
+    check(fixed ? r.json?.code === rejectedWith && rows === 0 : wrote(r) && rows === 1, `B: ${label} -> ${answered(r)}, cross-farm rows ${rows}`);
+  }
+  console.log(`  ${phase}: ${created} of ${CROSS_FARM_REFERENCES.length} attempts left a cross-farm reference`);
+
+  for (const [label, method, path, body] of ALLOWED_REFERENCES) {
+    prepare(path);
+    const r = await call(APP_USER_B, method, path, body);
+    check(wrote(r) && crossFarmRows() === 0, `B: ${label} -> ${answered(r)}`);
+  }
+
+  prepare("/rpc/record_breeding");
+  const bred = await call(APP_USER_B, "POST", "/rpc/record_breeding", breeding(3, 2));
+  const born = await call(APP_USER_B, "POST", "/rpc/record_farrow", { p_breeding_id: bred.json?.id, p_farrow_date: "2027-03-30", p_male_born_alive: 5, p_female_born_alive: 6, p_born_dead: 0, p_avg_weight: 1, p_is_aborted: false });
+  check(wrote(born) && psql("supabase_admin", "select count(*) from public.litters where sow_id = 3 and boar_id = 2 and piglets_born_count = 11") === "1", `B: record_farrow carries the own boar to the litter -> ${answered(born)}`);
+
+  seed();
+  psql("supabase_admin", "delete from public.medical_records where id = 1");
+  await call(APP_USER_B, "POST", "/medical_records", { sow_id: 3, medicine_id: A_MED });
+  const removed = await call(APP_USER_A, "DELETE", `/medicines?id=eq.${A_MED}`);
+  check(fixed ? wrote(removed) : removed.json?.code === "23503", `A deletes A's unused medicine after B tried to use it -> ${answered(removed)}`);
+
+  console.log("  a row that already holds another farm's reference, edited by its owner");
+  seed();
+  psql("supabase_admin", `update public.breedings set boar_id = 2 where id = 2; update public.medical_records set medicine_id = '${B_MED}' where id = 1;`);
+  const keeps = (r) => (fixed ? r.json?.code === "42501" : wrote(r));
+  const edit = await call(APP_USER_A, "PATCH", "/breedings?id=eq.2", { avg_weight: 2 });
+  check(keeps(edit), `A edits another column of that breeding -> ${answered(edit)}`);
+  const note = await call(APP_USER_A, "PATCH", "/medical_records?id=eq.1", { notes: "n" });
+  check(keeps(note), `A edits another column of that treatment -> ${answered(note)}`);
+  const farrowed = await call(APP_USER_A, "POST", "/rpc/record_farrow", { p_breeding_id: 2, p_farrow_date: "2027-03-30", p_male_born_alive: 1, p_female_born_alive: 1, p_born_dead: 0, p_avg_weight: 1, p_is_aborted: false });
+  check(keeps(farrowed), `A records the farrow of that breeding -> ${answered(farrowed)}`);
+  const cleared = await call(APP_USER_A, "PATCH", "/breedings?id=eq.2", { boar_id: null });
+  check(wrote(cleared), `A repairs the breeding by clearing the boar -> ${answered(cleared)}`);
+  const replaced = await call(APP_USER_A, "PATCH", "/medical_records?id=eq.1", { medicine_id: A_MED });
+  check(wrote(replaced), `A repairs the treatment with A's medicine -> ${answered(replaced)}`);
+  psql("supabase_admin", `update public.medical_records set medicine_id = '${B_MED}' where id = 1`);
+  const dropped = await call(APP_USER_A, "DELETE", "/medical_records?id=eq.1");
+  check(wrote(dropped), `A deletes a row that still holds another farm's reference -> ${answered(dropped)}`);
+
+  check(functionsExecutableBy("anon") === (fixed ? 0 : 2), `anon can execute ${functionsExecutableBy("anon")} of the 2 functions`);
+  check(functionsExecutableBy("authenticated") === 2, `a signed-in user can execute ${functionsExecutableBy("authenticated")} of the 2 functions`);
 };
 
 const readIsolation = async (phase, api) => {
@@ -318,6 +442,21 @@ alter policy "Enable insert for users based on user_id" on public.${t} to public
 alter policy "Enable delete for users based on user_id" on public.${t} to public;`
   )
   .join("\n");
+
+// Loosens everything the reference migration tightens, so the run can show that its checks detect it.
+const OLD_REFERENCE_RULES = [
+  readMigration(HARDENING),
+  "grant execute on function public.record_breeding(bigint, bigint, timestamptz, timestamptz) to public, anon;",
+  "grant execute on function public.record_farrow(bigint, timestamptz, int, int, int, numeric, boolean) to public, anon;",
+  ...["breedings", "litters", "medical_records", "sow_breeds"].map((t) => {
+    const ownSow = `exists (select 1 from public.sows where sows.id = ${t}.sow_id and sows.user_id = auth.uid())`;
+    return `alter policy "Enable insert for users based on user_id" on public.${t} with check (${ownSow});
+alter policy "Enable update for users based on user_id" on public.${t} with check (${ownSow});`;
+  }),
+].join("\n");
+
+const referenceCheckingPolicies = () =>
+  Number(psql("supabase_admin", "select count(*) from pg_policies where schemaname = 'public' and with_check ~ '(boars|medicines)\\.user_id'"));
 
 const writePolicies = () => {
   const [total, open, notSignedInOnly] = psql(
@@ -384,7 +523,7 @@ try {
      grant anon, authenticated to authenticator_nosafe;`
   );
 
-  for (const f of migrations.filter((f) => f !== FIX)) psql("postgres", readMigration(f));
+  for (const f of migrations) psql("postgres", readMigration(f));
 
   console.log(`Postgres ${psql("supabase_admin", "show server_version")}, ${PGRST_IMAGE}`);
   console.log(`authenticator settings: ${psql("supabase_admin", "select rolconfig from pg_roles where rolname = 'authenticator'")}`);
@@ -397,9 +536,12 @@ try {
   const freshSchema = publicSchema();
   psql("postgres", readMigration(BASELINE));
   check(publicSchema() === freshSchema, "running the baseline a second time changes nothing");
-  psql("postgres", readMigration(FIX));
-  check(publicSchema() === freshSchema, "the fix changes nothing on a fresh database");
+  psql("postgres", readMigration(REFS));
+  check(publicSchema() === freshSchema, "running the reference fix a second time changes nothing");
+  check(referenceCheckingPolicies() === 8, `fresh database: ${referenceCheckingPolicies()} policies check the referenced owner`);
 
+  psql("postgres", OLD_REFERENCE_RULES);
+  check(referenceCheckingPolicies() === 0 && functionsExecutableBy("anon") === 2, "control: the old reference rules are restored");
   psql("postgres", OLD_WRITE_RULES);
   check(writePolicies().open === 7, "control: with the old rules restored, the policy check finds 7 open policies");
 
@@ -420,14 +562,19 @@ try {
 
   psql("postgres", readMigration(FIX));
   psql("postgres", readMigration(FIX));
+  await referenceChecks("before", apis.true);
+
+  psql("postgres", readMigration(REFS));
+  psql("postgres", readMigration(REFS));
   psql("postgres", readMigration(BASELINE));
   console.log("");
-  check(publicSchema() === freshSchema, "the fix run twice, then the baseline, gives the fresh schema again");
+  check(publicSchema() === freshSchema, "both fixes run twice, then the baseline, give the fresh schema again");
   checkWritePolicies("after the fix");
 
   await runAttempts("after", apis);
   await appPaths("after", apis.true);
   await readIsolation("after", apis.true);
+  await referenceChecks("after", apis.true);
 
   console.log("\nAttempts against A's rows (before the fix -> after the fix)");
   const key = (r) => `${r.who}|${r.channel}|${r.safeupdate}|${r.name}`;
