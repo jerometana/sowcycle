@@ -60,7 +60,7 @@ export default function MedicineForm({ editingMedicine, setDialog }: any) {
     medicine: Medicine,
     values: z.infer<typeof formSchema>
   ) => {
-    let res = await createMedicine({
+    const res = await createMedicine({
       ...medicine,
       ...values,
       stock_count: Number(values.stock_count),
@@ -80,14 +80,14 @@ export default function MedicineForm({ editingMedicine, setDialog }: any) {
     medicine: Medicine,
     values: z.infer<typeof formSchema>
   ) => {
-    let data: any = {
+    const data: any = {
       ...medicine,
       ...values,
       updated_at: new Date().toISOString(),
       stock_count: Number(values.stock_count),
       medical_records: undefined,
     };
-    let res = await updateMedicine(data);
+    const res = await updateMedicine(data);
     if (res) {
       updateMedicineState(res);
       toast({
