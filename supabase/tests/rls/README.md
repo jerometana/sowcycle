@@ -26,3 +26,7 @@ Run the migrations in order. Running `restrict_rls_writes_to_owner` again on its
 reference checks from the `UPDATE` policies.
 
 Set `PGRST_IMAGE` or `PG_IMAGE` to test other versions.
+
+The test replays the app's write requests as fixed copies. A change to how `src/services`,
+`packages/core` or `apps/mobile/src/db` write data needs a matching change in `run.mjs`. If a merge
+queue is enabled later, `.github/workflows/ci.yml` needs a `merge_group` trigger.
