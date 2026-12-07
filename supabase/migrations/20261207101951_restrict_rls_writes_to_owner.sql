@@ -1,6 +1,6 @@
 -- Close cross-farm writes: an UPDATE may only reach rows the caller owns, and only signed-in
--- users get the write policies. Policy names stay the same, so the baseline migration will not
--- recreate the old definitions. Safe to run more than once.
+-- users get the write policies. The baseline creates the same definitions, so this changes only a
+-- database that still has older ones. Safe to run more than once.
 -- Applied to production as plain SQL on 2026-12-07, so its migration history does not list this file.
 
 alter policy "Enable update for users based on user_id" on public.sows

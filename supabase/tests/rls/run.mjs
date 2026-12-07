@@ -98,13 +98,13 @@ const aRowsSnapshot = () =>
     )
   );
 
-const aRowsReadableByB = () =>
+const aRowsReadableAs = (role, sub) =>
   Number(
     psql(
       "supabase_admin",
       `begin;
-       select set_config('request.jwt.claims', '{"sub":"${B}"}', true) \\g /dev/null
-       set local role authenticated;
+       select set_config('request.jwt.claims', '${JSON.stringify({ role, sub })}', true) \\g /dev/null
+       set local role ${role};
        select ${Object.entries(A_ROWS)
          .map(([t, ids]) => `(select count(*) from public.${t} where id::text in (${idList(ids)}))`)
          .join(" + ")};
@@ -194,7 +194,7 @@ const describeSql = (r) =>
 const results = [];
 const record = (phase, who, channel, safeupdate, name, response, before) => {
   const changed = damage(before);
-  results.push({ phase, who, channel, safeupdate, name, response, changed, readable: changed.length ? aRowsReadableByB() : 0 });
+  results.push({ phase, who, channel, safeupdate, name, response, changed, readable: changed.length ? aRowsReadableAs("authenticated", B) : 0 });
 };
 
 const runAttempts = async (phase, apis) => {
@@ -284,13 +284,59 @@ const appPaths = async (phase, api) => {
 
   seed();
   const before = aRowsSnapshot();
-  for (const [label, who] of [["B", APP_USER_B], ["anon", { name: "anon" }]]) {
+  // P0002: the function finds no such row. 42501: the caller may not execute the function.
+  for (const [label, who, code] of [["B", APP_USER_B, "P0002"], ["anon", { name: "anon" }, "42501"]]) {
     const b = await breed(who, 1, 1, "2026-12-07");
-    check(b.json?.code === "P0002", `record_breeding on A's sow as ${label} -> ${b.status} ${b.json?.message ?? ""}`);
+    check(b.json?.code === code, `record_breeding on A's sow as ${label} -> ${b.status} ${b.json?.message ?? ""}`);
     const f = await farrow(who, 2);
-    check(f.json?.code === "P0002", `record_farrow on A's breeding as ${label} -> ${f.status} ${f.json?.message ?? ""}`);
+    check(f.json?.code === code, `record_farrow on A's breeding as ${label} -> ${f.status} ${f.json?.message ?? ""}`);
   }
   check(damage(before).length === 0, "the rejected calls changed none of A's rows");
+};
+
+const readIsolation = async (phase, api) => {
+  console.log(`\nReading A's rows, ${phase} the fix`);
+  seed();
+  const total = Object.values(A_ROWS).flat().length;
+  check(aRowsReadableAs("authenticated", A) === total, `control: A reads all ${total} of A's rows by SQL`);
+  check(aRowsReadableAs("authenticated", B) === 0, "SQL: B reads none of A's rows");
+  check(aRowsReadableAs("anon") === 0, "SQL: anon reads none of A's rows");
+  for (const [table, aIds] of Object.entries(A_ROWS)) {
+    const asB = await http(api, APP_USER_B, { method: "GET", path: `/${table}` });
+    const asAnon = await http(api, { name: "anon" }, { method: "GET", path: `/${table}` });
+    const bSees = Array.isArray(asB.json) ? asB.json.map((row) => String(row.id)) : [];
+    check(bSees.length > 0 && !bSees.some((id) => aIds.includes(id)), `REST ${table}: B gets B's rows and none of A's`);
+    check(Array.isArray(asAnon.json) && asAnon.json.length === 0, `REST ${table}: anon gets no rows -> ${asAnon.status}`);
+  }
+};
+
+// The write rules as they were before the 2026-12-07 fix, so the run can show that it detects them.
+const OLD_WRITE_RULES = Object.keys(A_ROWS)
+  .map(
+    (t) => `alter policy "Enable update for users based on user_id" on public.${t} to public using (true);
+alter policy "Enable insert for users based on user_id" on public.${t} to public;
+alter policy "Enable delete for users based on user_id" on public.${t} to public;`
+  )
+  .join("\n");
+
+const writePolicies = () => {
+  const [total, open, notSignedInOnly] = psql(
+    "supabase_admin",
+    `select count(*),
+       count(*) filter (where qual = 'true' or with_check = 'true'),
+       count(*) filter (where roles <> '{authenticated}')
+     from pg_policies where schemaname = 'public' and cmd <> 'SELECT'`
+  )
+    .split("|")
+    .map(Number);
+  return { total, open, notSignedInOnly };
+};
+
+const checkWritePolicies = (when) => {
+  const { total, open, notSignedInOnly } = writePolicies();
+  check(total === 21, `${when}: ${total} write policies in public`);
+  check(open === 0, `${when}: ${open} write policies have qual or with_check equal to true`);
+  check(notSignedInOnly === 0, `${when}: ${notSignedInOnly} write policies reach roles other than authenticated`);
 };
 
 const publicSchema = () =>
@@ -339,8 +385,6 @@ try {
   );
 
   for (const f of migrations.filter((f) => f !== FIX)) psql("postgres", readMigration(f));
-  // Production lets anon execute both functions, unlike the revoke in the hardening migration.
-  psql("postgres", "grant execute on all functions in schema public to anon;");
 
   console.log(`Postgres ${psql("supabase_admin", "show server_version")}, ${PGRST_IMAGE}`);
   console.log(`authenticator settings: ${psql("supabase_admin", "select rolconfig from pg_roles where rolname = 'authenticator'")}`);
@@ -349,9 +393,15 @@ try {
   console.log(psql("supabase_admin", "select tablename, cmd, roles, qual, with_check from pg_policies where schemaname = 'public' and tablename in ('sows', 'breedings') order by 1, 2"));
   console.log("");
 
-  const baselineSchema = publicSchema();
+  checkWritePolicies("fresh database");
+  const freshSchema = publicSchema();
   psql("postgres", readMigration(BASELINE));
-  check(publicSchema() === baselineSchema, "running the baseline a second time changes nothing");
+  check(publicSchema() === freshSchema, "running the baseline a second time changes nothing");
+  psql("postgres", readMigration(FIX));
+  check(publicSchema() === freshSchema, "the fix changes nothing on a fresh database");
+
+  psql("postgres", OLD_WRITE_RULES);
+  check(writePolicies().open === 7, "control: with the old rules restored, the policy check finds 7 open policies");
 
   const apis = {
     true: await startApi(`${RUN}-api`, "authenticator"),
@@ -366,16 +416,18 @@ try {
 
   await runAttempts("before", apis);
   await appPaths("before", apis.true);
+  await readIsolation("before", apis.true);
 
   psql("postgres", readMigration(FIX));
-  const fixedSchema = publicSchema();
   psql("postgres", readMigration(FIX));
   psql("postgres", readMigration(BASELINE));
   console.log("");
-  check(publicSchema() === fixedSchema, "re-running the fix, then the baseline, keeps the fixed policies");
+  check(publicSchema() === freshSchema, "the fix run twice, then the baseline, gives the fresh schema again");
+  checkWritePolicies("after the fix");
 
   await runAttempts("after", apis);
   await appPaths("after", apis.true);
+  await readIsolation("after", apis.true);
 
   console.log("\nAttempts against A's rows (before the fix -> after the fix)");
   const key = (r) => `${r.who}|${r.channel}|${r.safeupdate}|${r.name}`;
