@@ -64,7 +64,7 @@ export default function SowForm({ editingSow, setDialog }: any) {
     sow: Sow,
     values: z.infer<typeof formSchema>
   ) => {
-    let res = await createSow({
+    const res = await createSow({
       ...sow,
       ...values,
       birth_date: values.birth_date?.toISOString(),
@@ -85,7 +85,7 @@ export default function SowForm({ editingSow, setDialog }: any) {
     sow: Sow,
     values: z.infer<typeof formSchema>
   ) => {
-    let data: any = {
+    const data: any = {
       ...sow,
       ...values,
       updated_at: new Date().toISOString(),
@@ -94,7 +94,7 @@ export default function SowForm({ editingSow, setDialog }: any) {
       litters: undefined,
       boars: undefined,
     };
-    let res = await updateSow(data);
+    const res = await updateSow(data);
     if (res) {
       updateSowState(res);
       toast({

@@ -274,7 +274,7 @@ const SignupForm = () => {
 
   const onSubmit = async (values: z.infer<typeof signUpSchema>) => {
     try {
-      let res = await signUp(values.username, values.password);
+      const res = await signUp(values.username, values.password);
       if (res) {
         toast({
           title: "Verification email sent",

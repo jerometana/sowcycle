@@ -97,7 +97,7 @@ export function MedicalRecordForm({
 
   const handleUpdate = async (values: z.infer<typeof newFormSchema>) => {
     try {
-      let res = await updateMedicalRecord({
+      const res = await updateMedicalRecord({
         ...medicalRecord,
         ...values,
         sow_id: Number(values.sow_id),
@@ -120,7 +120,7 @@ export function MedicalRecordForm({
 
   const handleCreate = async (values: z.infer<typeof newFormSchema>) => {
     try {
-      let res = await createMedicalRecord({
+      const res = await createMedicalRecord({
         ...values,
         sow_id: Number(values.sow_id),
         used_at: values.used_at.toISOString(),
@@ -317,7 +317,7 @@ export function DeleteDialog({
   const { removeMedicalRecord } = useMedicalRecordStore();
   const handleDelete = async () => {
     try {
-      let res = await deleteMedicalRecord(id);
+      const res = await deleteMedicalRecord(id);
 
       if (res) {
         toast({

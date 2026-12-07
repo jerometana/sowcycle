@@ -50,7 +50,7 @@ export default function BoarForm({ editingBoar, setDialog }: any) {
     boar: Boar,
     values: z.infer<typeof formSchema>
   ) => {
-    let res = await createBoar({ ...boar, ...values });
+    const res = await createBoar({ ...boar, ...values });
     if (res) {
       addBoar(res);
       form.reset();
@@ -66,14 +66,14 @@ export default function BoarForm({ editingBoar, setDialog }: any) {
     boar: Boar,
     values: z.infer<typeof formSchema>
   ) => {
-    let data: any = {
+    const data: any = {
       ...boar,
       ...values,
       updated_at: new Date().toISOString(),
       breedings: undefined,
       medical_records: undefined,
     };
-    let res = await updateBoar(data);
+    const res = await updateBoar(data);
     if (res) {
       updateBoarState(res);
       toast({
