@@ -533,12 +533,12 @@ try {
   console.log("");
 
   checkWritePolicies("fresh database");
+  check(referenceCheckingPolicies() === 8, `fresh database: ${referenceCheckingPolicies()} policies check the referenced owner`);
   const freshSchema = publicSchema();
   psql("postgres", readMigration(BASELINE));
   check(publicSchema() === freshSchema, "running the baseline a second time changes nothing");
   psql("postgres", readMigration(REFS));
   check(publicSchema() === freshSchema, "running the reference fix a second time changes nothing");
-  check(referenceCheckingPolicies() === 8, `fresh database: ${referenceCheckingPolicies()} policies check the referenced owner`);
 
   psql("postgres", OLD_REFERENCE_RULES);
   check(referenceCheckingPolicies() === 0 && functionsExecutableBy("anon") === 2, "control: the old reference rules are restored");
