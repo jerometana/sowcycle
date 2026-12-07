@@ -30,7 +30,7 @@
     "date-fns": "^3.0.0",
     "framer-motion": "^12.23.25",
     "lucide-react": "^0.469.0",
-    "next": "15.5.9",
+    "next": "15.5.29",
     "react": "19.2.3",
     "react-day-picker": "^8.10.1",
     "react-dom": "19.2.3",
@@ -54,5 +54,10 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.29"
+    }
+  }
 }
