@@ -7,8 +7,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PG_IMAGE = process.env.PG_IMAGE ?? "public.ecr.aws/supabase/postgres:15.20.0.006";
-const PGRST_IMAGE = process.env.PGRST_IMAGE ?? "postgrest/postgrest:v12.2.12";
+const PG_IMAGE = process.env.PG_IMAGE ?? "public.ecr.aws/supabase/postgres@sha256:cb0222fca06b507ddc36f1a40bb80696a24bd5aa674adf69c94b91ac2e755b8b"; // 15.20.0.006
+const PGRST_IMAGE = process.env.PGRST_IMAGE ?? "postgrest/postgrest@sha256:5f4ce744539bbba786b4e24dbbd95bdb2a956dcf568c5374995a0ff4a68f5bd2"; // v12.2.12
 const RUN = `sowcycle-rls-${process.pid}`;
 const DB = `${RUN}-db`;
 const SECRET = "local-test-only-secret-local-test-only";

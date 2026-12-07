@@ -53,9 +53,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      PG_IMAGE: public.ecr.aws/supabase/postgres:15.20.0.006
-      PGRST_12: postgrest/postgrest:v12.2.12
-      PGRST_16: postgrest/postgrest:v16.4
+      PG_IMAGE: public.ecr.aws/supabase/postgres@sha256:cb0222fca06b507ddc36f1a40bb80696a24bd5aa674adf69c94b91ac2e755b8b # 15.20.0.006
+      PGRST_12: postgrest/postgrest@sha256:5f4ce744539bbba786b4e24dbbd95bdb2a956dcf568c5374995a0ff4a68f5bd2 # v12.2.12
+      PGRST_16: postgrest/postgrest@sha256:d155c6718ed9a9f990d159a2ab7c0a3f16944dbb6d0a0344557421042acfe0df # v16.4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
