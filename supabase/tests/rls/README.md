@@ -18,4 +18,11 @@ It fails if any attempt changes the other farm's rows after the fix, if no attem
 fix, if a write policy accepts every row, if another farm's rows can be read, or if an app write path
 or `record_breeding` / `record_farrow` stops working.
 
+It also checks references. A row may point at a boar or medicine only of the same farm or at none,
+and a signed-out caller may not execute the two functions. A row that already points at another
+farm's record can still be deleted, or updated by replacing that reference, but no other edit saves.
+
+Run the migrations in order. Running `restrict_rls_writes_to_owner` again on its own removes the
+reference checks from the `UPDATE` policies.
+
 Set `PGRST_IMAGE` or `PG_IMAGE` to test other versions.
