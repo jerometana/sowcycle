@@ -22,6 +22,10 @@ It also checks references. A row may point at a boar or medicine only of the sam
 and a signed-out caller may not execute the two functions. A row that already points at another
 farm's record can still be deleted, or updated by replacing that reference, but no other edit saves.
 
+It also checks the web push tables. A signed-in user reads, adds and deletes only their own rows in
+`push_subscriptions`, no client role can read or write `reminder_deliveries`, and the service role can
+do what the daily reminder job needs.
+
 Run the migrations in order. Running `restrict_rls_writes_to_owner` again on its own removes the
 reference checks from the `UPDATE` policies.
 
