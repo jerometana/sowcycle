@@ -92,6 +92,7 @@ export type PushDeps = {
   claim: (subscriptionId: string, keys: string[]) => Promise<string[]>;
   release: (subscriptionId: string, keys: string[]) => Promise<void>;
   removeSubscription: (subscriptionId: string) => Promise<void>;
+  pruneDeliveries: (before: Date) => Promise<void>;
   send: (subscription: PushSubscriptionRow, message: PushMessage) => Promise<SendResult>;
 };
 
@@ -132,8 +133,15 @@ const remindDevice = async (
 
 const CONCURRENCY = 10;
 
+// Delivery keys contain their day, so a row only prevents a duplicate on that day.
+const DELIVERY_RETENTION_DAYS = 7;
+
 export const sendDailyReminders = async (day: FarmDay, deps: PushDeps): Promise<PushSummary> => {
   const summary: PushSummary = { day, sent: 0, alreadySent: 0, removed: 0, failed: 0 };
+  const retainFrom = new Date(Date.parse(`${day}T00:00:00+07:00`) - DELIVERY_RETENTION_DAYS * DAY_MS);
+  await deps.pruneDeliveries(retainFrom).catch((error) => {
+    console.error("deleting old reminder deliveries failed:", error);
+  });
   const subscriptions = await deps.listSubscriptions();
   if (subscriptions.length === 0) return summary;
 

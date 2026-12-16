@@ -130,6 +130,7 @@ describe("sendDailyReminders", () => {
       release: async (id, keys) => {
         keys.forEach((key) => delivered.delete(`${id}|${key}`));
       },
+      pruneDeliveries: async () => {},
       removeSubscription: async (id) => {
         rows.splice(rows.findIndex((row) => row.id === id), 1);
       },
@@ -225,6 +226,44 @@ describe("sendDailyReminders", () => {
     expect(called).toBe(false);
     expect(rows).toEqual([]);
     expect(summary.removed).toBe(1);
+  });
+});
+
+describe("delivery retention", () => {
+  const deps = (pruneDeliveries: PushDeps["pruneDeliveries"], sent: string[]): PushDeps => ({
+    listSubscriptions: async () => [
+      { id: "a-phone", user_id: "farmer-a", endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: "p", auth: "a" },
+    ],
+    listBreedings: async () => [aDay21],
+    claim: async (_id, keys) => keys,
+    release: async () => {},
+    removeSubscription: async () => {},
+    pruneDeliveries,
+    send: async (subscription) => {
+      sent.push(subscription.id);
+      return "sent";
+    },
+  });
+
+  it.each([
+    ["2026-12-17", "2026-12-09T17:00:00.000Z"],
+    ["2027-01-03", "2026-12-26T17:00:00.000Z"],
+  ])("on %s keeps deliveries from %s, Bangkok midnight 7 days earlier", async (today, cutoff) => {
+    const cutoffs: string[] = [];
+    await sendDailyReminders(today, deps(async (before) => void cutoffs.push(before.toISOString()), []));
+    expect(cutoffs).toEqual([cutoff]);
+  });
+
+  it("still sends today's reminders when the cleanup fails", async () => {
+    const sent: string[] = [];
+    const summary = await sendDailyReminders(
+      day,
+      deps(async () => {
+        throw new Error("statement timeout");
+      }, sent)
+    );
+    expect(sent).toEqual(["a-phone"]);
+    expect(summary).toMatchObject({ sent: 1, failed: 0 });
   });
 });
 

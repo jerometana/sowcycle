@@ -126,6 +126,11 @@ export const pushDeps = (env: PushEnv): PushDeps => {
       if (error) throw new Error(error.message);
     },
 
+    pruneDeliveries: async (before) => {
+      const { error } = await db.from("reminder_deliveries").delete().lt("sent_at", before.toISOString());
+      if (error) throw new Error(error.message);
+    },
+
     send: async (subscription, message) => {
       try {
         await webpush.sendNotification(
