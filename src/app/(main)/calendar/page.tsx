@@ -5,20 +5,28 @@ import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle } from "lucide-react";
-import { isSameDay } from "date-fns";
+import { format, parseISO } from "date-fns";
+import { checksOn, farmDay } from "@sowcycle/core";
+import { CheckEventList } from "@/components/Calendar/CheckEventList";
 import { cn } from "@/lib/utils";
 import { FarrowEventList } from "@/components/Calendar/FarrowEventList";
 import { SaleableEventList } from "@/components/Calendar/SaleableEventList";
 import { useCalendarData } from "@/hooks/useCalendarData";
+import { useFarmToday } from "@/hooks/useFarmToday";
 import TopBar from "@/components/TopBar";
+
+// Calendar cells are local midnights named after their day, so they compare to farm days by name.
+const dayOf = (cell: Date) => format(cell, "yyyy-MM-dd");
+const isOn = (instant: Date, cell: Date) => farmDay(instant) === dayOf(cell);
 
 // Main component
 export default function CalendarPage() {
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    new Date()
+  const today = useFarmToday();
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(() =>
+    parseISO(farmDay(new Date()))
   );
   const { data, loading, error, refetch } = useCalendarData();
-  const { farrowEvents, saleableEvents } = data;
+  const { farrowEvents, saleableEvents, checkEvents } = data;
 
   // Memoized filtered events for selected date
   const selectedDateEvents = useMemo(() => {
@@ -26,46 +34,67 @@ export default function CalendarPage() {
 
     return {
       farrow: farrowEvents.filter((event) =>
-        isSameDay(event.actualFarrowDate || event.expectedDate, selectedDate)
+        isOn(event.actualFarrowDate || event.expectedDate, selectedDate)
       ),
       saleable: saleableEvents.filter((event) => {
         if (event.soldDate) {
-          return isSameDay(event.soldDate, selectedDate);
+          return isOn(event.soldDate, selectedDate);
         }
-        return isSameDay(event.saleableDate, selectedDate);
+        return isOn(event.saleableDate, selectedDate);
       }),
     };
   }, [selectedDate, farrowEvents, saleableEvents]);
 
+  const selectedDateChecks = useMemo(
+    () =>
+      selectedDate ? checksOn(checkEvents, dayOf(selectedDate)) : [],
+    [selectedDate, checkEvents]
+  );
+
   // Memoized calendar modifiers
-  const calendarModifiers = useMemo(
-    () => ({
+  const calendarModifiers = useMemo(() => {
+    const checkDays = new Set(checkEvents.map((event) => farmDay(event.date)));
+    const hasOtherEvent = (date: Date) =>
+      farrowEvents.some((event) =>
+        isOn(event.actualFarrowDate || event.expectedDate, date)
+      ) ||
+      saleableEvents.some((event) =>
+        isOn(event.soldDate || event.saleableDate, date)
+      );
+
+    return {
+      hasCheck: (date: Date) =>
+        checkDays.has(dayOf(date)) && dayOf(date) > today && !hasOtherEvent(date),
+      pastCheck: (date: Date) =>
+        checkDays.has(dayOf(date)) && dayOf(date) < today && !hasOtherEvent(date),
+      // Today's cell is always black, so a fill cannot show there either.
+      checkDot: (date: Date) =>
+        checkDays.has(dayOf(date)) && (hasOtherEvent(date) || dayOf(date) === today),
       hasEvent: (date: Date) =>
         farrowEvents.some((event) =>
-          isSameDay(event.actualFarrowDate || event.expectedDate, date)
+          isOn(event.actualFarrowDate || event.expectedDate, date)
         ),
       overdue: (date: Date) =>
         farrowEvents.some(
           (event) =>
             !event.actualFarrowDate &&
-            isSameDay(event.expectedDate, date) &&
+            isOn(event.expectedDate, date) &&
             event.isOverdue
         ),
       hasSaleableEvent: (date: Date) =>
         saleableEvents.some((event) => {
-          if (event.soldDate) return isSameDay(event.soldDate, date);
-          return isSameDay(event.saleableDate, date);
+          if (event.soldDate) return isOn(event.soldDate, date);
+          return isOn(event.saleableDate, date);
         }),
       saleablePastDue: (date: Date) =>
         saleableEvents.some(
           (event) =>
             !event.soldDate &&
-            isSameDay(event.saleableDate, date) &&
+            isOn(event.saleableDate, date) &&
             event.isPastDue
         ),
-    }),
-    [farrowEvents, saleableEvents]
-  );
+    };
+  }, [farrowEvents, saleableEvents, checkEvents, today]);
 
   const handleDateSelect = useCallback((date: Date | undefined) => {
     if (date) {
@@ -101,7 +130,8 @@ export default function CalendarPage() {
                 numberOfMonths={1}
                 selected={selectedDate}
                 onSelect={handleDateSelect}
-                defaultMonth={new Date()}
+                today={parseISO(today)}
+                defaultMonth={parseISO(today)}
                 className={cn(
                   "w-full flex justify-center",
                   loading && "animate-pulse"
@@ -112,9 +142,25 @@ export default function CalendarPage() {
                   overdue: "bg-primary/50 text-white",
                   hasSaleableEvent: "bg-lime-500 text-white",
                   saleablePastDue: "bg-lime-500/50 text-white",
+                  hasCheck: "bg-amber-700 text-white",
+                  pastCheck: "bg-amber-100 text-amber-900",
+                  checkDot:
+                    "relative after:absolute after:bottom-0.5 after:left-1/2 after:h-1 after:w-1 after:-translate-x-1/2 after:rounded-full after:bg-amber-500 after:ring-1 after:ring-white",
                 }}
               />
             </div>
+            <ul className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {[
+                ["bg-primary", "คลอด"],
+                ["bg-lime-500", "ขายได้"],
+                ["bg-amber-700", "เช็คกลับสัด"],
+              ].map(([color, label]) => (
+                <li key={label} className="flex items-center gap-1.5">
+                  <span aria-hidden className={cn("h-2 w-2 rounded-full", color)} />
+                  {label}
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="lg:col-span-2">
@@ -139,6 +185,7 @@ export default function CalendarPage() {
                   })}
                 </h2>
                 <div className="space-y-2">
+                  <CheckEventList events={selectedDateChecks} />
                   {selectedDateEvents.farrow.length > 0 && (
                     <div>
                       <FarrowEventList
@@ -155,7 +202,8 @@ export default function CalendarPage() {
                       />
                     </div>
                   )}
-                  {selectedDateEvents.farrow.length === 0 &&
+                  {selectedDateChecks.length === 0 &&
+                    selectedDateEvents.farrow.length === 0 &&
                     selectedDateEvents.saleable.length === 0 && (
                       <div className="flex flex-col items-center justify-center h-64 border-gray-200">
                         <p className="text-muted-foreground">

@@ -5,6 +5,8 @@ import { DashboardLoadingSkeleton } from "@/components/Dashboard/LoadingSkeleton
 import { DashboardHeader } from "@/components/Dashboard/Header";
 import { PregnantSowsSection } from "@/components/Dashboard/PregnantSowsSection";
 import { UpcomingEvents } from "@/components/Dashboard/UpcomingEvents";
+import { TodayChecks } from "@/components/Dashboard/TodayChecks";
+import { useCalendarData } from "@/hooks/useCalendarData";
 import TopBar from "@/components/TopBar";
 import { StatsGrid } from "@/components/Dashboard/StatsGrid";
 import { FadeIn } from "@/components/animations/FadeIn";
@@ -24,6 +26,7 @@ export default function Page() {
     isLoading,
     error,
   } = useDashboardData();
+  const calendar = useCalendarData();
 
   if (isLoading) {
     return <DashboardLoadingSkeleton />;
@@ -44,6 +47,11 @@ export default function Page() {
     <>
       <TopBar title="หน้าหลัก" />
       <main className="space-y-8 p-4 pt-0 md:pb-8 md:p-8">
+        <TodayChecks
+          events={calendar.data.checkEvents}
+          loading={calendar.loading}
+          error={calendar.error}
+        />
         <StatsGrid
           pregnantSowsCount={pregnantSowsCount}
           pigletsCount={pigletsCount}
@@ -58,7 +66,7 @@ export default function Page() {
           <PregnantSowsSection sows={breededSows} />
         </FadeIn>
         <FadeIn delay={0.5}>
-          <UpcomingEvents />
+          <UpcomingEvents calendar={calendar} />
         </FadeIn>
       </main>
     </>
