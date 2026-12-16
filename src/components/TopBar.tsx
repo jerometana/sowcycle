@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
+import { pushConfigured } from "@/lib/push/client";
 import {
   ChevronLeft,
   ChevronRight,
@@ -79,6 +81,19 @@ function AccountMenu({ setDialog }: AccountMenuProps) {
       >
         <BoarsContent />
       </DrawerDialog>
+      {pushConfigured && (
+        <Button
+          asChild
+          variant={"secondary"}
+          size={"lg"}
+          className="w-full px-4 justify-between"
+        >
+          <Link href="/setting" onClick={closeDialog}>
+            <span>การแจ้งเตือน</span>
+            <ChevronRight size={20} className="text-muted-foreground" />
+          </Link>
+        </Button>
+      )}
       <div className="flex flex-col overflow-clip rounded-3xl divide-y ">
         <DrawerDialog
           title="ตั้งค่าระยะเวลาตั้งครรภ์"
