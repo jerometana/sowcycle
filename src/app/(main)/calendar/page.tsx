@@ -5,7 +5,9 @@ import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle } from "lucide-react";
-import { isSameDay } from "date-fns";
+import { format, isSameDay } from "date-fns";
+import { checksOn, farmDay } from "@sowcycle/core";
+import { CheckEventList } from "@/components/Calendar/CheckEventList";
 import { cn } from "@/lib/utils";
 import { FarrowEventList } from "@/components/Calendar/FarrowEventList";
 import { SaleableEventList } from "@/components/Calendar/SaleableEventList";
@@ -18,7 +20,7 @@ export default function CalendarPage() {
     new Date()
   );
   const { data, loading, error, refetch } = useCalendarData();
-  const { farrowEvents, saleableEvents } = data;
+  const { farrowEvents, saleableEvents, checkEvents } = data;
 
   // Memoized filtered events for selected date
   const selectedDateEvents = useMemo(() => {
@@ -37,9 +39,32 @@ export default function CalendarPage() {
     };
   }, [selectedDate, farrowEvents, saleableEvents]);
 
+  const selectedDateChecks = useMemo(
+    () =>
+      selectedDate ? checksOn(checkEvents, format(selectedDate, "yyyy-MM-dd")) : [],
+    [selectedDate, checkEvents]
+  );
+
   // Memoized calendar modifiers
-  const calendarModifiers = useMemo(
-    () => ({
+  const calendarModifiers = useMemo(() => {
+    const checkDays = new Set(checkEvents.map((event) => farmDay(event.date)));
+    const today = farmDay(new Date());
+    const dayOf = (date: Date) => format(date, "yyyy-MM-dd");
+    const hasOtherEvent = (date: Date) =>
+      farrowEvents.some((event) =>
+        isSameDay(event.actualFarrowDate || event.expectedDate, date)
+      ) ||
+      saleableEvents.some((event) =>
+        isSameDay(event.soldDate || event.saleableDate, date)
+      );
+
+    return {
+      hasCheck: (date: Date) =>
+        checkDays.has(dayOf(date)) && dayOf(date) >= today && !hasOtherEvent(date),
+      pastCheck: (date: Date) =>
+        checkDays.has(dayOf(date)) && dayOf(date) < today && !hasOtherEvent(date),
+      checkBesideOther: (date: Date) =>
+        checkDays.has(dayOf(date)) && hasOtherEvent(date),
       hasEvent: (date: Date) =>
         farrowEvents.some((event) =>
           isSameDay(event.actualFarrowDate || event.expectedDate, date)
@@ -63,9 +88,8 @@ export default function CalendarPage() {
             isSameDay(event.saleableDate, date) &&
             event.isPastDue
         ),
-    }),
-    [farrowEvents, saleableEvents]
-  );
+    };
+  }, [farrowEvents, saleableEvents, checkEvents]);
 
   const handleDateSelect = useCallback((date: Date | undefined) => {
     if (date) {
@@ -112,6 +136,10 @@ export default function CalendarPage() {
                   overdue: "bg-primary/50 text-white",
                   hasSaleableEvent: "bg-lime-500 text-white",
                   saleablePastDue: "bg-lime-500/50 text-white",
+                  hasCheck: "bg-amber-500 text-white",
+                  pastCheck: "bg-amber-500/50 text-white",
+                  checkBesideOther:
+                    "relative after:absolute after:bottom-0.5 after:left-1/2 after:h-1.5 after:w-1.5 after:-translate-x-1/2 after:rounded-full after:bg-amber-500 after:ring-1 after:ring-white",
                 }}
               />
             </div>
@@ -139,6 +167,7 @@ export default function CalendarPage() {
                   })}
                 </h2>
                 <div className="space-y-2">
+                  <CheckEventList events={selectedDateChecks} />
                   {selectedDateEvents.farrow.length > 0 && (
                     <div>
                       <FarrowEventList
@@ -155,7 +184,8 @@ export default function CalendarPage() {
                       />
                     </div>
                   )}
-                  {selectedDateEvents.farrow.length === 0 &&
+                  {selectedDateChecks.length === 0 &&
+                    selectedDateEvents.farrow.length === 0 &&
                     selectedDateEvents.saleable.length === 0 && (
                       <div className="flex flex-col items-center justify-center h-64 border-gray-200">
                         <p className="text-muted-foreground">

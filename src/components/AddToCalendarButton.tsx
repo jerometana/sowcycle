@@ -11,6 +11,7 @@ interface AddToCalendarButtonProps {
   location?: string;
   allDay?: boolean;
   className?: string;
+  label?: string;
 }
 
 export function AddToCalendarButton({
@@ -21,6 +22,7 @@ export function AddToCalendarButton({
   location = "",
   allDay = true,
   className,
+  label = "Add to Calendar",
 }: AddToCalendarButtonProps) {
   const generateGoogleCalendarUrl = () => {
     const baseUrl = "https://www.google.com/calendar/render";
@@ -78,7 +80,7 @@ export function AddToCalendarButton({
       }}
     >
       <LogosGoogleCalendar className="mr-2" />
-      Add to Calendar
+      {label}
     </Button>
   );
 }

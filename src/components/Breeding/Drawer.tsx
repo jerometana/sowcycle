@@ -1,6 +1,13 @@
 "use client";
 
-import { Breeding, breedingStage, pregnancyCheckDates } from "@sowcycle/core";
+import {
+  Breeding,
+  breedingStage,
+  farmDay,
+  pregnancyCheckDates,
+} from "@sowcycle/core";
+import { parseISO } from "date-fns";
+import { CHECK_COPY } from "@/lib/checks";
 import { Button } from "../ui/button";
 import {
   Check,
@@ -37,6 +44,12 @@ export default function BreedingDrawer({
   const today = new Date();
   const isCheck21Passed = today >= checkDate21;
   const isCheck42Passed = today >= checkDate42;
+  const upcomingChecks = (
+    [
+      { kind: "check21", day: farmDay(checkDate21) },
+      { kind: "check42", day: farmDay(checkDate42) },
+    ] as const
+  ).filter(({ day }) => day >= farmDay(today));
 
   const getDaysRemaining = (dateStr: string) => {
     const diffTime = new Date(dateStr).getTime() - new Date().getTime();
@@ -246,6 +259,17 @@ export default function BreedingDrawer({
             >
               <FarrowForm breeding={breeding} />
             </DialogComponent>
+
+            {upcomingChecks.map(({ kind, day }) => (
+              <AddToCalendarButton
+                key={kind}
+                label={`Add to Calendar · ${CHECK_COPY[kind].title}`}
+                title={CHECK_COPY[kind].title}
+                description={CHECK_COPY[kind].detail}
+                startDate={parseISO(day)}
+                className="w-full h-12 text-sm font-medium"
+              />
+            ))}
 
             <AddToCalendarButton
               title={`กำหนดคลอด`}

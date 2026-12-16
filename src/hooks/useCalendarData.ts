@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { parseISO, differenceInDays } from "date-fns";
 import { getAllBreedings } from "@/services/breeding";
 import { getAllLitters } from "@/services/litter";
-import { Breeding, Sow, Boar } from "@sowcycle/core";
+import { Breeding, Sow, Boar, checkEvents, type CheckEvent } from "@sowcycle/core";
 
 export interface FarrowEvent {
   id: number;
@@ -39,6 +39,7 @@ export interface CalendarData {
   breedings: Breeding[];
   farrowEvents: FarrowEvent[];
   saleableEvents: SaleableEvent[];
+  checkEvents: CheckEvent[];
 }
 
 export const useCalendarData = () => {
@@ -46,6 +47,7 @@ export const useCalendarData = () => {
     breedings: [],
     farrowEvents: [],
     saleableEvents: [],
+    checkEvents: [],
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +134,17 @@ export const useCalendarData = () => {
         breedings,
         farrowEvents,
         saleableEvents,
+        checkEvents: checkEvents(
+          breedings.map((b) => ({
+            id: String(b.id),
+            sow_id: String(b.sow_id),
+            sow_name: b.sows.name,
+            breed_date: b.breed_date,
+            expected_farrow_date: b.expected_farrow_date,
+            actual_farrow_date: b.actual_farrow_date ?? null,
+            is_aborted: b.is_aborted ?? false,
+          }))
+        ),
       });
     } catch (err) {
       setError(

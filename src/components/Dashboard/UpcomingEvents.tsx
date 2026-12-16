@@ -1,15 +1,19 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { useCalendarData } from "@/hooks/useCalendarData";
+import type { useCalendarData } from "@/hooks/useCalendarData";
 import { addDays, isWithinInterval, startOfDay, endOfDay } from "date-fns";
 import { FarrowEventList } from "@/components/Calendar/FarrowEventList";
 import { SaleableEventList } from "@/components/Calendar/SaleableEventList";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export const UpcomingEvents = () => {
-  const { data, loading, error, refetch } = useCalendarData();
+export const UpcomingEvents = ({
+  calendar,
+}: {
+  calendar: ReturnType<typeof useCalendarData>;
+}) => {
+  const { data, loading, error, refetch } = calendar;
   const { farrowEvents, saleableEvents } = data;
 
   const upcomingEvents = useMemo(() => {
