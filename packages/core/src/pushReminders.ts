@@ -1,4 +1,5 @@
 import { checkEvents, checksOn, type FarmDay } from "./checks";
+import { PREGNANCY_CHECK_DAYS } from "./cycle";
 import type { EventBreeding } from "./events";
 import { checkReminderCopy } from "./reminders";
 
@@ -32,6 +33,17 @@ export const dueCheckReminders = (
     }
   }
   return byFarm;
+};
+
+const DAY_MS = 86_400_000;
+
+/** The `breed_date` ranges, `from` inclusive and `to` exclusive, that have a check due on `day`. */
+export const breedDateWindows = (day: FarmDay): { from: Date; to: Date }[] => {
+  const midnight = Date.parse(`${day}T00:00:00+07:00`);
+  return PREGNANCY_CHECK_DAYS.map((days) => ({
+    from: new Date(midnight - days * DAY_MS),
+    to: new Date(midnight - (days - 1) * DAY_MS),
+  }));
 };
 
 const MAX_LINES = 5;

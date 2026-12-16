@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { breedDateWindows,
   composePush,
   dueCheckReminders,
   isPushServiceEndpoint,
@@ -225,5 +225,20 @@ describe("sendDailyReminders", () => {
     expect(called).toBe(false);
     expect(rows).toEqual([]);
     expect(summary.removed).toBe(1);
+  });
+});
+
+describe("breedDateWindows", () => {
+  it.each([
+    ["2026-11-25T16:59:59.999Z", false],
+    ["2026-11-25T17:00:00.000Z", true],
+    ["2026-11-26T16:59:59.999Z", true],
+    ["2026-11-26T17:00:00.000Z", false],
+    ["2026-11-04T17:00:00.000Z", true],
+    ["2026-11-05T16:59:59.999Z", true],
+    ["2026-11-05T17:00:00.000Z", false],
+  ])("a breeding at %s is fetched for 17 December: %s", (breedDate, fetched) => {
+    const at = new Date(breedDate);
+    expect(breedDateWindows("2026-12-17").some((w) => at >= w.from && at < w.to)).toBe(fetched);
   });
 });
