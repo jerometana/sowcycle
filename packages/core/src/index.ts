@@ -9,3 +9,4 @@ export * from "./medicine";
 export * from "./sow";
 export * from "./events";
 export * from "./reminders";
+export * from "./checks";
