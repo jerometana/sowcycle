@@ -26,7 +26,7 @@ function HomeScreenSteps() {
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>เปิดเว็บนี้ใน Safari</li>
         <li>
-          กดปุ่มแชร์ <Share aria-hidden className="inline h-4 w-4 align-text-bottom" />
+          กดปุ่มแชร์ <Share aria-hidden className="inline h-4 w-4 align-text-bottom" /> (ด้านล่างหน้าจอ)
         </li>
         <li>เลือก &quot;เพิ่มไปยังหน้าจอโฮม&quot; (Add to Home Screen)</li>
         <li>เปิด SowCycle จากไอคอนบนหน้าจอโฮม เข้าสู่ระบบ แล้วกลับมากดเปิดการแจ้งเตือนที่หน้านี้</li>
@@ -55,6 +55,23 @@ export function PushReminderCard() {
       setState("error");
     });
   }, []);
+
+  // Permission is changed outside the page, in browser or device settings, so look again on return.
+  useEffect(() => {
+    if (state !== "denied") return;
+    const recheck = () => {
+      if (document.visibilityState !== "visible") return;
+      readPushState().then(setState, (error) => {
+        console.error("Failed to read push state", error);
+      });
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    return () => {
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [state]);
 
   if (!pushConfigured) return null;
 
@@ -99,12 +116,12 @@ export function PushReminderCard() {
           </p>
         ) : state === "on" ? (
           <div className="space-y-3">
-            <p className="flex items-center gap-2 rounded-2xl bg-green-50 p-4 text-sm font-medium text-green-800">
+            <p role="status" className="flex items-center gap-2 rounded-2xl bg-green-50 p-4 text-sm font-medium text-green-800">
               <BellRing aria-hidden className="h-5 w-5" />
               เปิดอยู่บนเครื่องนี้
             </p>
             <Button variant="secondary" className={buttonClass} disabled={busy} onClick={() => run(disablePush)}>
-              {busy ? spinner : <BellOff className="mr-2 h-5 w-5" />}
+              {busy ? spinner : <BellOff aria-hidden className="mr-2 h-5 w-5" />}
               ปิดการแจ้งเตือน
             </Button>
           </div>
@@ -114,7 +131,7 @@ export function PushReminderCard() {
               <p className="text-sm text-red-600">ตรวจสอบสถานะไม่สำเร็จ กดปุ่มเพื่อลองเปิดอีกครั้ง</p>
             )}
             <Button className={`${buttonClass} text-white`} disabled={busy} onClick={() => run(enablePush)}>
-              {busy ? spinner : <Bell className="mr-2 h-5 w-5" />}
+              {busy ? spinner : <Bell aria-hidden className="mr-2 h-5 w-5" />}
               เปิดการแจ้งเตือน
             </Button>
           </div>
