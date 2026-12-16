@@ -12,8 +12,11 @@ export const expectedFarrowDate = (breedDate: Date) =>
 export const saleableDate = (fatteningAt: Date) =>
   addDays(fatteningAt, FATTENING_DAYS);
 
+const DAY_MS = 86_400_000;
+
+// Not addDays: it counts in the device's time zone, so a DST change there moves the check off the farm's day.
 export const pregnancyCheckDates = (breedDate: Date) =>
-  PREGNANCY_CHECK_DAYS.map((days) => addDays(breedDate, days));
+  PREGNANCY_CHECK_DAYS.map((days) => new Date(breedDate.getTime() + days * DAY_MS));
 
 export type BreedingStage = "pregnant" | "aborted" | "farrowed";
 

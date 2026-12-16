@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { format } from "date-fns";
+import { reminderSchedule } from "./reminders";
 import { checkEvents, checksOn, farmDay } from "./checks";
 import type { EventBreeding } from "./events";
 
@@ -64,5 +66,26 @@ describe("checksOn", () => {
       "Sow A:check21",
       "Sow B:check42",
     ]);
+  });
+});
+
+describe.each(["Europe/Berlin", "Asia/Bangkok", "UTC"])("on a device in %s", (zone) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", zone);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // Bred on 11 March 2027 in Bangkok. Europe moves its clocks on 28 March, inside the 21 days.
+  const overDstChange = { ...pregnant, breed_date: "2027-03-10T17:00:00+00:00" };
+
+  it("puts both checks on the farm's day", () => {
+    expect(checkEvents([overDstChange]).map((e) => farmDay(e.date)).sort()).toEqual(["2027-04-01", "2027-04-22"]);
+  });
+
+  it("schedules both check reminders for 07:00 device time on the farm's day", () => {
+    const checks = reminderSchedule([overDstChange], [], new Date("2027-03-11T00:00:00Z")).filter((r) => r.key.includes(":check"));
+    expect(checks.map((r) => format(r.fireAt, "yyyy-MM-dd HH:mm"))).toEqual(["2027-04-01 07:00", "2027-04-22 07:00"]);
   });
 });

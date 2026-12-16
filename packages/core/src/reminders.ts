@@ -1,4 +1,5 @@
-import { addDays, set } from "date-fns";
+import { addDays, parseISO, set } from "date-fns";
+import { farmDay } from "./checks";
 import { cycleEvents, type CycleEvent, type EventBreeding, type EventLitter } from "./events";
 
 export const REMINDER_HOUR = 7;
@@ -25,7 +26,7 @@ const remindersFor = (e: CycleEvent): Reminder[] => {
         {
           ...base,
           key: `breeding:${e.sourceId}:check${days}`,
-          fireAt: atReminderHour(e.date),
+          fireAt: atReminderHour(parseISO(farmDay(e.date))),
           title: `ตรวจท้อง ${days} วัน`,
           body: `${e.sowName}: ครบ ${days} วันหลังผสมวันนี้`,
         },

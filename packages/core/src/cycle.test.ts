@@ -1,4 +1,3 @@
-import { addDays } from "date-fns";
 import { describe, expect, it } from "vitest";
 import {
   breedingStage,
@@ -59,7 +58,7 @@ describe("cycle date math matches the web app's inline setDate math", () => {
   });
 
   it.each(dates)("pregnancy checks from %s land on day 21 and 42", (d) => {
-    expect(pregnancyCheckDates(d)).toEqual([addDays(d, 21), addDays(d, 42)]);
+    expect(pregnancyCheckDates(d)).toEqual([21, 42].map((n) => new Date(d.getTime() + n * 86_400_000)));
   });
 });
 
