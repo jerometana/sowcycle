@@ -14,7 +14,7 @@ const pregnant: EventBreeding = {
 };
 
 const kindsOn = (breedings: EventBreeding[], day: string) =>
-  checksOn(breedings, day).map((e) => e.kind);
+  checksOn(checkEvents(breedings), day).map((e) => e.kind);
 
 describe("farmDay", () => {
   it.each([
@@ -60,7 +60,7 @@ describe("checksOn", () => {
 
   it("returns every sow that is due on the same day", () => {
     const sowB = { ...pregnant, id: "8", sow_id: "2", sow_name: "Sow B", breed_date: "2026-11-04T17:00:00Z" };
-    expect(checksOn([pregnant, sowB], "2026-12-17").map((e) => `${e.sowName}:${e.kind}`).sort()).toEqual([
+    expect(checksOn(checkEvents([pregnant, sowB]), "2026-12-17").map((e) => `${e.sowName}:${e.kind}`).sort()).toEqual([
       "Sow A:check21",
       "Sow B:check42",
     ]);

@@ -18,5 +18,5 @@ const isCheck = (event: CycleEvent): event is CheckEvent =>
 export const checkEvents = (breedings: EventBreeding[]): CheckEvent[] =>
   cycleEvents(breedings, []).filter(isCheck);
 
-export const checksOn = (breedings: EventBreeding[], day: FarmDay): CheckEvent[] =>
-  checkEvents(breedings).filter((event) => farmDay(event.date) === day);
+export const checksOn = (events: CheckEvent[], day: FarmDay): CheckEvent[] =>
+  events.filter((event) => farmDay(event.date) === day);
