@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { parseISO } from "date-fns";
 import { ChevronRight, CircleAlert } from "lucide-react";
@@ -6,12 +8,13 @@ import { AddToCalendarButton } from "@/components/AddToCalendarButton";
 import { FadeIn } from "@/components/animations/FadeIn";
 import InfoIcon from "@/components/InfoIcon";
 import { Card, CardContent } from "@/components/ui/card";
+import { useFarmToday } from "@/hooks/useFarmToday";
 import { CHECK_COPY } from "@/lib/checks";
 
 export function CheckEventList({ events }: { events: CheckEvent[] }) {
-  if (events.length === 0) return null;
+  const today = useFarmToday();
 
-  const today = farmDay(new Date());
+  if (events.length === 0) return null;
 
   return (
     <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -25,9 +28,9 @@ export function CheckEventList({ events }: { events: CheckEvent[] }) {
           <FadeIn key={`${event.kind}-${event.sourceId}`} delay={index * 0.1}>
             <Card className="overflow-hidden border-none">
               <CardContent className="space-y-4 p-4">
-                <Link href={`/sows/${event.sowId}`} className="block space-y-4">
+                <Link href={`/sows/${event.sowId}`} className="-m-2 block space-y-4 rounded-lg p-2 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-lg font-bold text-amber-600">
+                    <h3 className="text-lg font-bold text-amber-700">
                       {title} แม่{event.sowName}
                     </h3>
                     <ChevronRight size={20} className="shrink-0 text-muted-foreground" />
@@ -45,7 +48,7 @@ export function CheckEventList({ events }: { events: CheckEvent[] }) {
                       })}
                     </span>{" "}
                     {day === today && (
-                      <span className="text-sm font-medium text-amber-600">วันนี้</span>
+                      <span className="text-sm font-medium text-amber-700">วันนี้</span>
                     )}
                   </InfoIcon>
                 </Link>

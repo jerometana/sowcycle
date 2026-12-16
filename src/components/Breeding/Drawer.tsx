@@ -272,9 +272,10 @@ export default function BreedingDrawer({
             ))}
 
             <AddToCalendarButton
+              label="Add to Calendar · กำหนดคลอด"
               title={`กำหนดคลอด`}
               startDate={new Date(breeding.expected_farrow_date)}
-              className="w-full h-12 text-base font-medium"
+              className="w-full h-12 text-sm font-medium"
             />
           </>
         )}

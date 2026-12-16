@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { checksOn, farmDay, type CheckEvent } from "@sowcycle/core";
+import { checksOn, type CheckEvent } from "@sowcycle/core";
+import { useFarmToday } from "@/hooks/useFarmToday";
 import { CheckEventList } from "@/components/Calendar/CheckEventList";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface TodayChecksProps {
@@ -22,7 +22,7 @@ export function TodayChecks({ events, loading, error }: TodayChecksProps) {
     }
   }, [loading]);
 
-  const due = checksOn(events, farmDay(new Date()));
+  const due = checksOn(events, useFarmToday());
 
   return (
     <section ref={section} id="today-checks" className="scroll-mt-16 space-y-4">
@@ -36,11 +36,7 @@ export function TodayChecks({ events, loading, error }: TodayChecksProps) {
           เกิดข้อผิดพลาดในการโหลดข้อมูล: {error}
         </div>
       ) : due.length === 0 ? (
-        <Card className="bg-transparent">
-          <CardContent className="flex h-20 items-center justify-center p-4 text-center text-muted-foreground">
-            วันนี้ไม่มีแม่พันธุ์ที่ต้องเช็คกลับสัด
-          </CardContent>
-        </Card>
+        <p className="text-sm text-muted-foreground">วันนี้ไม่มีแม่พันธุ์ที่ต้องเช็คกลับสัด</p>
       ) : (
         <CheckEventList events={due} />
       )}
