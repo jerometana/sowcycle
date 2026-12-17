@@ -6,6 +6,9 @@ const withPWA = withPWAInit({
   cacheOnFrontEndNav: true,
   reloadOnOnline: true,
   disable: process.env.NODE_ENV === "development",
+  workboxOptions: {
+    importScripts: ["/push-sw.js"],
+  },
 });
 
 const nextConfig: NextConfig = {

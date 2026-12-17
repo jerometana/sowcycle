@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Save, RotateCcw, Check, Calendar, RefreshCw } from "lucide-react";
 import TopBar from "@/components/TopBar";
+import { PushReminderCard } from "@/components/Settings/PushReminderCard";
 import { useGoogleCalendar } from "@/hooks/useGoogleCalendar";
 import { useCalendarData } from "@/hooks/useCalendarData";
 
@@ -177,6 +178,8 @@ export default function SettingPage() {
             </div>
           </CardContent>
         </Card> */}
+
+        <PushReminderCard />
 
         <Card>
           <CardHeader>

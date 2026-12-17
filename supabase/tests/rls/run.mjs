@@ -26,6 +26,7 @@ const FIX = migrations.find((f) => f.endsWith("_restrict_rls_writes_to_owner.sql
 const BASELINE = migrations.find((f) => f.endsWith("_baseline_schema.sql"));
 const HARDENING = migrations.find((f) => f.endsWith("_breeding_rpcs_hardening.sql"));
 const REFS = migrations.find((f) => f.endsWith("_restrict_references_to_owner.sql"));
+const PUSH = migrations.find((f) => f.endsWith("_web_push_reminders.sql"));
 const readMigration = (f) => readFileSync(join(migrationsDir, f), "utf8");
 
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
@@ -461,7 +462,7 @@ const referenceCheckingPolicies = () =>
 const writePolicies = () => {
   const [total, open, notSignedInOnly] = psql(
     "supabase_admin",
-    `select count(*),
+    `select count(*) filter (where tablename <> 'push_subscriptions'),
        count(*) filter (where qual = 'true' or with_check = 'true'),
        count(*) filter (where roles <> '{authenticated}')
      from pg_policies where schemaname = 'public' and cmd <> 'SELECT'`
@@ -473,9 +474,134 @@ const writePolicies = () => {
 
 const checkWritePolicies = (when) => {
   const { total, open, notSignedInOnly } = writePolicies();
-  check(total === 21, `${when}: ${total} write policies in public`);
+  check(total === 21, `${when}: ${total} write policies on the farm tables`);
   check(open === 0, `${when}: ${open} write policies have qual or with_check equal to true`);
   check(notSignedInOnly === 0, `${when}: ${notSignedInOnly} write policies reach roles other than authenticated`);
+};
+
+const A_PUSH = "aaaaaaaa-3333-0000-0000-000000000001";
+const B_PUSH = "bbbbbbbb-3333-0000-0000-000000000002";
+
+const seedPush = () =>
+  psql(
+    "supabase_admin",
+    `truncate public.push_subscriptions cascade;
+     insert into public.push_subscriptions (id, user_id, endpoint, p256dh, auth) values
+       ('${A_PUSH}', '${A}', 'https://push.example/a', 'p', 'a'),
+       ('${B_PUSH}', '${B}', 'https://push.example/b', 'p', 'a');
+     insert into public.reminder_deliveries (subscription_id, reminder_key) values ('${A_PUSH}', 'a-key');`
+  );
+
+const aPushSnapshot = () =>
+  psql(
+    "supabase_admin",
+    `select json_build_object(
+       'subscriptions', (select json_agg(to_jsonb(s)) from public.push_subscriptions s where user_id = '${A}'),
+       'deliveries', (select json_agg(to_jsonb(d)) from public.reminder_deliveries d where subscription_id = '${A_PUSH}')
+     );`
+  );
+
+const privilegesOn = (role, table) =>
+  psql(
+    "supabase_admin",
+    `select coalesce(string_agg(p, ',' order by p), 'none')
+     from unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+     where has_table_privilege('${role}', 'public.${table}', p)`
+  );
+
+const pushChecks = async (api) => {
+  console.log("\nWeb push tables");
+  const anon = { name: "anon" };
+  const call = (who, method, path, body) => http(api, who, { method, path, body, prefer: "return=representation" });
+  const answered = (r) => `${r.status} ${r.json?.code ?? ""}`.trim();
+  const ids = (r) => (Array.isArray(r.json) ? r.json.map((row) => row.id).sort().join(",") : answered(r));
+  const device = (name, extra = {}) => ({ endpoint: `https://push.example/${name}`, p256dh: "p", auth: "a", ...extra });
+
+  seedPush();
+  const own = await call(APP_USER_A, "GET", "/push_subscriptions");
+  check(ids(own) === A_PUSH, `A lists only A's subscription -> ${ids(own)}`);
+  const added = await call(APP_USER_A, "POST", "/push_subscriptions", device("a-second"));
+  check(added.status === 201 && added.json[0].user_id === A, `A adds a subscription, owned by A by default -> ${answered(added)}`);
+  const dropped = await call(APP_USER_A, "DELETE", `/push_subscriptions?id=eq.${A_PUSH}`);
+  check(ids(dropped) === A_PUSH, `A deletes A's subscription -> ${answered(dropped)}`);
+
+  seedPush();
+  const before = aPushSnapshot();
+  const listed = await call(APP_USER_B, "GET", "/push_subscriptions");
+  check(ids(listed) === B_PUSH, `B lists only B's subscription -> ${ids(listed)}`);
+  for (const [label, path] of [["by id", `?id=eq.${A_PUSH}`], ["by owner", `?user_id=eq.${A}`], ["by endpoint", "?endpoint=eq.https://push.example/a"]]) {
+    const read = await call(APP_USER_B, "GET", `/push_subscriptions${path}`);
+    check(Array.isArray(read.json) && read.json.length === 0, `B reads A's subscription ${label} -> ${answered(read)}, no rows`);
+  }
+  const planted = await call(APP_USER_B, "POST", "/push_subscriptions", device("planted", { user_id: A }));
+  check(planted.json?.code === "42501", `B inserts a subscription owned by A -> ${answered(planted)}`);
+  const ownerless = await call(APP_USER_B, "POST", "/push_subscriptions", device("ownerless", { user_id: null }));
+  check(ownerless.status >= 400, `B inserts a subscription with no owner -> ${answered(ownerless)}`);
+  const taken = await call(APP_USER_B, "POST", "/push_subscriptions", device("a"));
+  check(taken.json?.code === "23505", `B inserts A's endpoint as B's own -> ${answered(taken)}`);
+  const edited = await call(APP_USER_B, "PATCH", `/push_subscriptions?id=eq.${B_PUSH}`, { user_id: A });
+  check(edited.json?.code === "42501", `B hands B's subscription to A -> ${answered(edited)}`);
+  const removed = await call(APP_USER_B, "DELETE", `/push_subscriptions?id=eq.${A_PUSH}`);
+  check(Array.isArray(removed.json) && removed.json.length === 0, `B deletes A's subscription by id -> ${answered(removed)}, no rows`);
+  const swept = await call(APP_USER_B, "DELETE", "/push_subscriptions?id=not.is.null");
+  check(ids(swept) === B_PUSH, `B deletes every subscription B can reach -> only B's`);
+
+  for (const [verb, method, path, body] of [
+    ["reads", "GET", "/push_subscriptions", undefined],
+    ["inserts", "POST", "/push_subscriptions", device("anon", { user_id: A })],
+    ["deletes", "DELETE", `/push_subscriptions?id=eq.${A_PUSH}`, undefined],
+  ]) {
+    const r = await call(anon, method, path, body);
+    check(r.json?.code === "42501", `anon ${verb} push_subscriptions -> ${answered(r)}`);
+  }
+
+  for (const [label, who] of [["A, the owner of the subscription,", APP_USER_A], ["B", APP_USER_B], ["anon", anon]]) {
+    for (const [verb, method, path, body] of [
+      ["reads", "GET", "/reminder_deliveries", undefined],
+      ["inserts into", "POST", "/reminder_deliveries", { subscription_id: A_PUSH, reminder_key: "planted" }],
+      ["updates", "PATCH", "/reminder_deliveries?reminder_key=eq.a-key", { reminder_key: "changed" }],
+      ["deletes from", "DELETE", "/reminder_deliveries?reminder_key=eq.a-key", undefined],
+    ]) {
+      const r = await call(who, method, path, body);
+      check(r.json?.code === "42501", `${label} ${verb} reminder_deliveries -> ${answered(r)}`);
+    }
+  }
+  check(aPushSnapshot() === before, "none of those attempts changed A's subscription or its deliveries");
+
+  check(privilegesOn("anon", "push_subscriptions") === "none", `anon privileges on push_subscriptions: ${privilegesOn("anon", "push_subscriptions")}`);
+  check(privilegesOn("authenticated", "push_subscriptions") === "delete,insert,select", `authenticated privileges on push_subscriptions: ${privilegesOn("authenticated", "push_subscriptions")}`);
+  for (const role of ["anon", "authenticated"]) {
+    check(privilegesOn(role, "reminder_deliveries") === "none", `${role} privileges on reminder_deliveries: ${privilegesOn(role, "reminder_deliveries")}`);
+  }
+  const policies = psql("supabase_admin", "select string_agg(cmd || ' ' || roles::text, ', ' order by cmd) from pg_policies where schemaname = 'public' and tablename = 'push_subscriptions'");
+  check(policies === "DELETE {authenticated}, INSERT {authenticated}, SELECT {authenticated}", `push_subscriptions policies: ${policies}`);
+  check(psql("supabase_admin", "select count(*) from pg_policies where schemaname = 'public' and tablename = 'reminder_deliveries'") === "0", "reminder_deliveries has no policies");
+
+  const job = { name: "service_role" };
+  seedPush();
+  const all = await call(job, "GET", "/push_subscriptions");
+  check(ids(all) === [A_PUSH, B_PUSH].sort().join(","), `the job reads every subscription -> ${answered(all)}`);
+  const farms = await call(job, "GET", "/breedings?select=id,sows!inner(name,user_id)");
+  check(farms.status === 200 && farms.json.length === 3, `the job reads breedings with their owners -> ${answered(farms)}`);
+  const claimed = await http(api, job, { method: "POST", path: "/reminder_deliveries?on_conflict=subscription_id,reminder_key", body: [{ subscription_id: A_PUSH, reminder_key: "a-key" }, { subscription_id: A_PUSH, reminder_key: "new-key" }], prefer: "resolution=ignore-duplicates,return=representation" });
+  check(claimed.status < 300 && claimed.json.length === 1 && claimed.json[0].reminder_key === "new-key", `the job claims only the key not yet delivered -> ${answered(claimed)}`);
+  const released = await call(job, "DELETE", "/reminder_deliveries?reminder_key=eq.new-key");
+  check(released.json?.length === 1, `the job releases a claim -> ${answered(released)}`);
+  const gone = await call(job, "DELETE", `/push_subscriptions?id=eq.${A_PUSH}`);
+  check(gone.json?.length === 1, `the job deletes a subscription that is gone -> ${answered(gone)}`);
+  check(psql("supabase_admin", "select count(*) from public.reminder_deliveries") === "0", "deleting a subscription deletes its deliveries");
+
+  const schema = publicSchema();
+  psql("postgres", readMigration(PUSH));
+  check(publicSchema() === schema, "running the web push migration a second time changes nothing");
+
+  psql("postgres", `alter policy "Enable select for users based on user_id" on public.push_subscriptions using (true);`);
+  seedPush();
+  const leaked = await call(APP_USER_B, "GET", "/push_subscriptions");
+  check(ids(leaked) === [A_PUSH, B_PUSH].sort().join(","), "control: with the select policy loosened, B reads A's subscription (the test can see it)");
+  psql("postgres", readMigration(PUSH));
+  const closed = await call(APP_USER_B, "GET", "/push_subscriptions");
+  check(ids(closed) === B_PUSH, `running the migration again closes it -> ${ids(closed)}`);
 };
 
 const publicSchema = () =>
@@ -575,6 +701,7 @@ try {
   await appPaths("after", apis.true);
   await readIsolation("after", apis.true);
   await referenceChecks("after", apis.true);
+  await pushChecks(apis.true);
 
   console.log("\nAttempts against A's rows (before the fix -> after the fix)");
   const key = (r) => `${r.who}|${r.channel}|${r.safeupdate}|${r.name}`;
